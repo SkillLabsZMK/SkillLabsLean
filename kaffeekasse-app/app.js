@@ -307,6 +307,10 @@ const el = {
   raceMonth: $('#race-month'),
   adminChampionList: $('#admin-champion-list'),
   adminNameList: $('#admin-name-list'),
+  renameFrom: $('#rename-from'),
+  renameTo: $('#rename-to'),
+  btnRename: $('#btn-rename'),
+  allNamesList: $('#all-names'),
   nameSuggest: $('#name-suggest'),
   storageBadge: $('#storage-mode-badge'),
   toast: $('#toast'),
@@ -828,6 +832,9 @@ function renderAdminNames() {
     }).join('');
   }
   el.adminNameList.innerHTML = h;
+  if (el.allNamesList) {
+    el.allNamesList.innerHTML = all.map((n) => `<option value="${escapeHtml(n.name)}"></option>`).join('');
+  }
 }
 
 async function hideName(key) {
@@ -844,6 +851,34 @@ async function unhideName(key) {
   await Store.saveSettings(state.settings);
   renderAdminNames();
   renderAdminCredits();
+}
+
+// Benennt eine Person um bzw. führt sie mit einer anderen zusammen:
+// alle Buchungen mit dem alten Namen bekommen den neuen Namen.
+async function renameName(fromRaw, toRaw) {
+  const from = (fromRaw || '').trim();
+  const to = (toRaw || '').trim();
+  if (!from || !to) { showToast('Bitte „Von" und „Zu" ausfüllen.'); return; }
+  const fromKey = from.toLowerCase();
+  if (fromKey === to.toLowerCase()) { showToast('Alter und neuer Name sind gleich.'); return; }
+  const affected = state.bookings.filter((b) => (b.note || '').trim().toLowerCase() === fromKey);
+  if (!affected.length) { showToast(`Keine Buchungen für „${from}".`); return; }
+  const toExists = state.bookings.some((b) => (b.note || '').trim().toLowerCase() === to.toLowerCase());
+  const verb = toExists ? `mit „${to}" zusammenführen` : `in „${to}" umbenennen`;
+  if (!confirm(`${affected.length} Buchung(en) von „${from}" ${verb}?`)) return;
+  state.bookings = state.bookings.map((b) => (
+    (b.note || '').trim().toLowerCase() === fromKey ? Object.assign({}, b, { note: to }) : b
+  ));
+  await Store.replaceAllBookings(state.bookings);
+  if (state.settings.hiddenNames && state.settings.hiddenNames.includes(fromKey)) {
+    state.settings.hiddenNames = state.settings.hiddenNames.filter((k) => k !== fromKey);
+    await Store.saveSettings(state.settings);
+  }
+  if (el.renameFrom) el.renameFrom.value = '';
+  if (el.renameTo) el.renameTo.value = '';
+  refreshAdmin();
+  renderAll();
+  showToast(toExists ? `„${from}" mit „${to}" zusammengeführt.` : `„${from}" in „${to}" umbenannt.`);
 }
 
 function renderNameSuggestions() {
@@ -1961,6 +1996,7 @@ function wireEvents() {
     const unhideBtn = ev.target.closest('[data-unhide]');
     if (unhideBtn) { unhideName(unhideBtn.dataset.unhide); return; }
   });
+  el.btnRename.addEventListener('click', () => renameName(el.renameFrom.value, el.renameTo.value));
   el.btnCashcountApply.addEventListener('click', applyCashCorrection);
   el.btnCashZero.addEventListener('click', zeroCash);
   el.btnSettleOpen.addEventListener('click', performSettleOpen);

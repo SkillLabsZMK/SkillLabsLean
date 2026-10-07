@@ -275,8 +275,21 @@
 
       <fieldset class="admin-block">
         <legend>Namen / Vorschläge</legend>
-        <p class="hint">Antippen blendet einen Namen aus den Vorschlägen aus
-        (z. B. Tippfehler). Die Buchungen der Person bleiben erhalten.</p>
+        <p class="hint">Tippfehler korrigieren oder doppelt angelegte Personen
+        zusammenführen – alle Buchungen wandern auf den neuen Namen.</p>
+        <div class="admin-form-grid">
+          <div class="admin-price-field">
+            <label for="rename-from">Von (falscher Name)</label>
+            <input type="text" id="rename-from" class="note-input" list="all-names" maxlength="60" placeholder="z. B. Nadia">
+          </div>
+          <div class="admin-price-field">
+            <label for="rename-to">Zu (richtig / vorhanden)</label>
+            <input type="text" id="rename-to" class="note-input" list="all-names" maxlength="60" placeholder="z. B. Nadja">
+          </div>
+        </div>
+        <datalist id="all-names"></datalist>
+        <button class="btn btn-primary" id="btn-rename">Umbenennen / Zusammenführen</button>
+        <p class="hint" style="margin-top:12px">Oder nur aus den Vorschlägen ausblenden (antippen, Buchungen bleiben):</p>
         <div class="name-suggest" id="admin-name-list"></div>
       </fieldset>
       </details>
