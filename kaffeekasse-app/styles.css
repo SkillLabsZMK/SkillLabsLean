@@ -1006,3 +1006,6 @@ input[type="file"] { font-size: 0.9rem; }
   border-bottom: 1px solid var(--border);
 }
 .kv-head:first-child { margin-top: 0; }
+
+.name-chip--hidden { opacity: 0.55; border-style: dashed; }
+#admin-name-list .kv-head { width: 100%; margin-top: 8px; }

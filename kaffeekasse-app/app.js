@@ -76,6 +76,7 @@ function defaultSettings() {
     },
     standby: { enabled: true, start: '19:00', end: '06:30', weekend: true },
     lastUnitPrice: {},
+    hiddenNames: [],
   };
 }
 
@@ -255,6 +256,7 @@ const Store = {
       settings.inventory = Object.assign(defaultSettings().inventory, settings.inventory);
       settings.standby = Object.assign(defaultSettings().standby, settings.standby);
       settings.lastUnitPrice = Object.assign({}, settings.lastUnitPrice);
+      settings.hiddenNames = Array.isArray(settings.hiddenNames) ? settings.hiddenNames : [];
     }
     let closures = await this.backend.getKv('closures');
     if (!closures) {
@@ -304,6 +306,7 @@ const el = {
   raceTrack: $('#race-track'),
   raceMonth: $('#race-month'),
   adminChampionList: $('#admin-champion-list'),
+  adminNameList: $('#admin-name-list'),
   nameSuggest: $('#name-suggest'),
   storageBadge: $('#storage-mode-badge'),
   toast: $('#toast'),
@@ -509,8 +512,9 @@ function aggregateNames(bookings, minCups) {
     const raw = (b.note || '').trim();
     if (!raw) continue;
     const key = raw.toLowerCase();
-    if (!map[key]) map[key] = { name: raw, cups: 0 };
+    if (!map[key]) map[key] = { name: raw, cups: 0, lastTs: 0 };
     map[key].cups += b.qty;
+    if (b.ts > map[key].lastTs) map[key].lastTs = b.ts;
   }
   return Object.keys(map)
     .map((k) => map[k])
@@ -778,20 +782,68 @@ function renderRace() {
 // Becher, mit Restbetrag am Chip. Wird im Buchungsdialog und in den
 // Admin-Blöcken (Guthaben, Einkauf) identisch verwendet.
 function buildNameChipHtml() {
+  const hidden = new Set((state.settings.hiddenNames || []).map((s) => s.toLowerCase()));
   const creditMap = getCreditMap();
   const entries = aggregateNames(state.bookings, 1);
   for (const key in creditMap) {
     const c = creditMap[key];
     if (c.credit > 0.004 && !entries.some((e) => e.name.toLowerCase() === key)) {
-      entries.push({ name: c.name, cups: 0 });
+      entries.push({ name: c.name, cups: 0, lastTs: 0 });
     }
   }
-  entries.sort((a, b) => b.cups - a.cups);
-  return entries.slice(0, 12).map((e) => {
+  // Zuletzt aktive zuerst -> neue Personen erscheinen sofort; ausgeblendete raus.
+  const visible = entries.filter((e) => !hidden.has(e.name.toLowerCase()));
+  visible.sort((a, b) => (b.lastTs || 0) - (a.lastTs || 0));
+  return visible.slice(0, 20).map((e) => {
     const c = creditMap[e.name.toLowerCase()];
     const credit = c && c.credit > 0.004 ? ` · ${formatMoney(c.credit)}` : '';
     return `<button type="button" class="name-chip" data-name="${escapeHtml(e.name)}">${escapeHtml(e.name)}${credit}</button>`;
   }).join('');
+}
+
+// Alle bekannten Namen (aus Buchungen + Guthaben) für die Namensverwaltung.
+function getAllNames() {
+  const map = {};
+  for (const e of aggregateNames(state.bookings, 1)) map[e.name.toLowerCase()] = e.name;
+  const cm = getCreditMap();
+  for (const k in cm) if (Math.abs(cm[k].credit) > 0.004) map[k] = cm[k].name;
+  return Object.keys(map).map((k) => ({ key: k, name: map[k] }))
+    .sort((a, b) => a.name.localeCompare(b.name, 'de'));
+}
+
+function renderAdminNames() {
+  if (!el.adminNameList) return;
+  const hidden = new Set((state.settings.hiddenNames || []).map((s) => s.toLowerCase()));
+  const all = getAllNames();
+  const active = all.filter((n) => !hidden.has(n.key));
+  let h = active.length
+    ? active.map((n) => `<button type="button" class="name-chip" data-hide="${escapeHtml(n.key)}">${escapeHtml(n.name)} ✕</button>`).join('')
+    : '<p class="hint">Keine Namen.</p>';
+  const hiddenKeys = [...hidden];
+  if (hiddenKeys.length) {
+    h += '<div class="kv-head">Ausgeblendet</div>';
+    h += hiddenKeys.map((k) => {
+      const disp = (all.find((n) => n.key === k) || {}).name || k;
+      return `<button type="button" class="name-chip name-chip--hidden" data-unhide="${escapeHtml(k)}">${escapeHtml(disp)} ↩</button>`;
+    }).join('');
+  }
+  el.adminNameList.innerHTML = h;
+}
+
+async function hideName(key) {
+  if (!state.settings.hiddenNames) state.settings.hiddenNames = [];
+  if (!state.settings.hiddenNames.includes(key)) state.settings.hiddenNames.push(key);
+  await Store.saveSettings(state.settings);
+  renderAdminNames();
+  renderAdminCredits();
+  showToast('Name ausgeblendet (Buchungen bleiben erhalten).');
+}
+
+async function unhideName(key) {
+  state.settings.hiddenNames = (state.settings.hiddenNames || []).filter((k) => k !== key);
+  await Store.saveSettings(state.settings);
+  renderAdminNames();
+  renderAdminCredits();
 }
 
 function renderNameSuggestions() {
@@ -1015,6 +1067,7 @@ function refreshAdmin() {
   if (el.overlayAdmin.hidden) return;
   renderAdminRecent();
   renderAdminChampions();
+  renderAdminNames();
   renderAdminStats();
   renderAdminCredits();
   renderAdminNameChips();
@@ -1027,6 +1080,7 @@ function refreshAdmin() {
 function renderAdminPanel() {
   renderAdminRecent();
   renderAdminChampions();
+  renderAdminNames();
   renderAdminStats();
   renderAdminCredits();
   renderAdminNameChips();
@@ -1437,7 +1491,8 @@ function renderAdminCredits() {
   el.adminCreditList.innerHTML = entries.length
     ? entries.map((e) => `<div class="kv-row"><span class="kv-label">${escapeHtml(e.name)}</span><span class="kv-value">${formatMoney(e.credit)}</span></div>`).join('')
     : '<p class="hint">Noch kein Guthaben angelegt.</p>';
-  const names = aggregateNames(state.bookings, 1);
+  const hidden = new Set((state.settings.hiddenNames || []).map((s) => s.toLowerCase()));
+  const names = aggregateNames(state.bookings, 1).filter((e) => !hidden.has(e.name.toLowerCase()));
   el.creditNames.innerHTML = names.map((e) => `<option value="${escapeHtml(e.name)}"></option>`).join('');
 }
 
@@ -1900,6 +1955,12 @@ function wireEvents() {
   });
   el.cashcountCash.addEventListener('input', renderCashCount);
   el.cashcountPaypal.addEventListener('input', renderCashCount);
+  el.adminNameList.addEventListener('click', (ev) => {
+    const hideBtn = ev.target.closest('[data-hide]');
+    if (hideBtn) { hideName(hideBtn.dataset.hide); return; }
+    const unhideBtn = ev.target.closest('[data-unhide]');
+    if (unhideBtn) { unhideName(unhideBtn.dataset.unhide); return; }
+  });
   el.btnCashcountApply.addEventListener('click', applyCashCorrection);
   el.btnCashZero.addEventListener('click', zeroCash);
   el.btnSettleOpen.addEventListener('click', performSettleOpen);
