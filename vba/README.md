@@ -152,13 +152,26 @@ Einkauf und „Text Placeholder 12" (Wert von Bestell-Menge) sind korrekt
 definiert. Die EMFs der Datei `Saved_VIS_20260929_180509.pptx` enthalten
 die Punkte bereits, der Fehler ist also älter als die Änderungen oben.
 
-**Änderung (Vorlage, kein VBA).** `templates/KanbanSlides_Visitenkarte.pptx`
-ist die korrigierte Vorlage: In den 9 betroffenen Platzhaltern des Layouts
-„1_Front layout" wurde im Listenformat `lvl1pPr marL="0" indent="0"` mit
-`<a:buNone/>` ergänzt, passend zu den Werten, die der Beispieltext des
-Layouts bereits hatte. Sonst ist nichts verändert. Die Datei ist wie das
-Original mit dem Passwort „Kanban" verschlüsselt. Sie ersetzt
-`KanbanSlides_Visitenkarte.pptx` im Basisordner (Original vorher sichern).
+**Änderung (Vorlage, kein VBA).**
+`templates/KanbanSlides_Visitenkarte_ohne_Passwort.pptx` ist die korrigierte
+Vorlage: In den 9 betroffenen Platzhaltern des Layouts „1_Front layout"
+wurde im Listenformat `lvl1pPr marL="0" indent="0"` mit `<a:buNone/>`
+ergänzt, passend zu den Werten, die der Beispieltext des Layouts bereits
+hatte. Alle 61 Paketteile des Originals sind unverändert in
+Originalreihenfolge enthalten, nur `slideLayout12.xml` ist geändert.
+
+Die Datei ist **ohne Passwort** gespeichert. Der Code öffnet die Vorlage
+mit `KanbanSlides_Visitenkarte.pptx::Kanban::`, das ist die
+PowerPoint-Syntax für „Datei mit Öffnen-Passwort Kanban". Deshalb vor dem
+Einsatz in PowerPoint öffnen, unter Datei > Informationen > Präsentation
+schützen > Mit Kennwort verschlüsseln das Passwort `Kanban` setzen und als
+`KanbanSlides_Visitenkarte.pptx` in den Basisordner speichern (Original
+vorher sichern).
+
+Eine erste Fassung dieser Vorlage (Commit ae0886d) war unbrauchbar: Beim
+Neupacken fehlte der Ordner `customXml`, PowerPoint konnte die Datei
+öffnen, aber nicht mehr speichern („PowerPoint-Fehler beim Speichern der
+Datei" in `RunVIS`).
 
 Ein VBA-Workaround (`RemoveBullets_VIS`) wurde kurz eingebaut und wieder
 entfernt, weil die Vorlage die eigentliche Ursache ist.
