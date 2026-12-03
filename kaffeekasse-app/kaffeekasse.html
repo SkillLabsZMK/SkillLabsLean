@@ -185,7 +185,14 @@
       <fieldset class="admin-block">
         <legend>Konten</legend>
         <p class="hint">Offene Schulden (Anschreiben) und Guthaben pro Person.
-        „Beglichen" = bar bezahlt · „Verrechnen" = Schuld mit Guthaben tilgen · „Auszahlen" = Guthaben bar zurückgeben.</p>
+        „Beglichen" = bar/PayPal bezahlt · „Verrechnen" = Schuld mit Guthaben tilgen · „Auszahlen" = Guthaben bar zurückgeben.</p>
+        <div class="admin-price-field" style="margin-bottom:12px">
+          <label for="settle-cutoff">Nur begleichen bis (Stichtag, optional)</label>
+          <input type="date" id="settle-cutoff" class="note-input">
+          <p class="hint">Leer = alles. Mit Datum werden nur Anschreiben <strong>bis zu diesem Tag</strong>
+          angezeigt und beglichen – praktisch, wenn du einen Stand per Mail verschickt hast und danach
+          weiter getrunken wurde. Die neueren Becher bleiben offen.</p>
+        </div>
         <div class="kv-list" id="admin-account-list"></div>
       </fieldset>
       <fieldset class="admin-block">

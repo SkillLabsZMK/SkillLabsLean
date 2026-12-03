@@ -381,6 +381,7 @@ const el = {
   adminPurchaseList: $('#admin-purchase-list'),
   adminRecentList: $('#admin-recent-list'),
   adminAccountList: $('#admin-account-list'),
+  settleCutoff: $('#settle-cutoff'),
   cashcountCash: $('#cashcount-cash'),
   cashcountPaypal: $('#cashcount-paypal'),
   cashcountResult: $('#cashcount-result'),
@@ -1663,12 +1664,13 @@ async function payoutCredit(nameKey) {
   showToast(`${formatMoney(a)} an ${name} ausgezahlt · Restguthaben ${formatMoney(credit - a)}${warn}.`);
 }
 
-function getAccounts() {
+function getAccounts(cutoffTs) {
   const creditMap = getCreditMap();
   const map = {};
   for (const b of state.bookings) {
     if (b.article === 'guthaben' || b.article === 'einkauf') continue;
     if (b.status !== 'abrechnung' && b.status !== 'offen') continue;
+    if (cutoffTs && b.ts > cutoffTs) continue;
     const name = (b.note || '').trim();
     if (!name) continue;
     const key = name.toLowerCase();
@@ -1686,13 +1688,24 @@ function getAccounts() {
     .sort((a, b) => b.debt - a.debt);
 }
 
+// Stichtag aus dem Datumsfeld -> Ende dieses Tages (ms); leer = null (alles).
+function getSettleCutoffTs() {
+  const v = el.settleCutoff && el.settleCutoff.value;
+  if (!v) return null;
+  const p = v.split('-').map(Number);
+  if (p.length !== 3 || !p[0] || !p[1] || !p[2]) return null;
+  return new Date(p[0], p[1] - 1, p[2], 23, 59, 59, 999).getTime();
+}
+
 function renderAdminAccounts() {
-  const accounts = getAccounts();
+  const cutoffTs = getSettleCutoffTs();
+  const accounts = getAccounts(cutoffTs);
+  const stamp = cutoffTs ? `<p class="hint">Stand der Anschreiben bis einschließlich ${new Date(cutoffTs).toLocaleDateString('de-DE')}.</p>` : '';
   if (!accounts.length) {
-    el.adminAccountList.innerHTML = '<p class="hint">Keine offenen Konten.</p>';
+    el.adminAccountList.innerHTML = stamp + '<p class="hint">Keine offenen Konten.</p>';
     return;
   }
-  el.adminAccountList.innerHTML = accounts.map((a) => {
+  el.adminAccountList.innerHTML = stamp + accounts.map((a) => {
     const parts = [];
     if (a.debt > 0.004) parts.push(`<span class="acct-debt">schuldet ${formatMoney(a.debt)}</span>`);
     if (a.credit > 0.004) parts.push(`<span class="acct-credit">Guthaben ${formatMoney(a.credit)}</span>`);
@@ -1719,9 +1732,11 @@ async function verrechnenPerson(nameKey) {
 }
 
 async function settlePerson(nameKey) {
-  const acct = getAccounts().find((a) => a.key === nameKey);
+  const cutoffTs = getSettleCutoffTs();
+  const acct = getAccounts(cutoffTs).find((a) => a.key === nameKey);
   if (!acct || acct.debt <= 0.004) return;
-  const ans = prompt(`Anschreiben von ${acct.name} (${formatMoney(acct.debt)}) beglichen – wie bezahlt? „bar" oder „paypal":`, 'bar');
+  const bis = cutoffTs ? ` (bis ${new Date(cutoffTs).toLocaleDateString('de-DE')})` : '';
+  const ans = prompt(`Anschreiben von ${acct.name}${bis}: ${formatMoney(acct.debt)} beglichen – wie bezahlt? „bar" oder „paypal":`, 'bar');
   if (ans === null) return;
   const method = /^p/i.test(ans.trim()) ? 'paypal' : 'bar';
   const now = Date.now();
@@ -1729,35 +1744,39 @@ async function settlePerson(nameKey) {
     (b.status === 'abrechnung' || b.status === 'offen')
       && b.article !== 'einkauf' && b.article !== 'guthaben'
       && (b.note || '').trim().toLowerCase() === nameKey
+      && (!cutoffTs || b.ts <= cutoffTs)
       ? Object.assign({}, b, { status: 'beglichen', beglichenTs: now, paidMethod: method })
       : b
   ));
   await Store.replaceAllBookings(state.bookings);
   refreshAdmin();
   renderKasseStand();
-  showToast(`Anschreiben von ${acct.name} über ${formatMoney(acct.debt)} beglichen (${method === 'paypal' ? 'PayPal' : 'bar'}) – in Kasse gebucht.`);
+  showToast(`Anschreiben von ${acct.name} über ${formatMoney(acct.debt)}${bis} beglichen (${method === 'paypal' ? 'PayPal' : 'bar'}) – in Kasse gebucht.`);
 }
 
 async function performSettleOpen() {
-  const bal = getBalance();
-  if (bal.open <= 0) {
-    showToast('Keine offenen Anschreiben.');
+  const cutoffTs = getSettleCutoffTs();
+  const openSum = getAccounts(cutoffTs).reduce((s, a) => s + a.debt, 0);
+  if (openSum <= 0.004) {
+    showToast('Keine offenen Anschreiben im gewählten Zeitraum.');
     return;
   }
-  const ans = prompt(`Alle offenen Anschreiben (${formatMoney(bal.open)}) beglichen – wie bezahlt? „bar" oder „paypal":`, 'bar');
+  const bis = cutoffTs ? ` (bis ${new Date(cutoffTs).toLocaleDateString('de-DE')})` : '';
+  const ans = prompt(`Alle offenen Anschreiben${bis}: ${formatMoney(openSum)} beglichen – wie bezahlt? „bar" oder „paypal":`, 'bar');
   if (ans === null) return;
   const method = /^p/i.test(ans.trim()) ? 'paypal' : 'bar';
   const now = Date.now();
   state.bookings = state.bookings.map((b) => (
     (b.status === 'abrechnung' || b.status === 'offen')
       && b.article !== 'einkauf' && b.article !== 'guthaben'
+      && (!cutoffTs || b.ts <= cutoffTs)
       ? Object.assign({}, b, { status: 'beglichen', beglichenTs: now, paidMethod: method })
       : b
   ));
   await Store.replaceAllBookings(state.bookings);
   renderKasseStand();
   refreshAdmin();
-  showToast(`Anschreiben über ${formatMoney(bal.open)} beglichen (${method === 'paypal' ? 'PayPal' : 'bar'}) – in Kasse gebucht.`);
+  showToast(`Anschreiben über ${formatMoney(openSum)}${bis} beglichen (${method === 'paypal' ? 'PayPal' : 'bar'}) – in Kasse gebucht.`);
 }
 
 async function performDayClose() {
@@ -1997,6 +2016,7 @@ function wireEvents() {
     if (unhideBtn) { unhideName(unhideBtn.dataset.unhide); return; }
   });
   el.btnRename.addEventListener('click', () => renameName(el.renameFrom.value, el.renameTo.value));
+  el.settleCutoff.addEventListener('change', renderAdminAccounts);
   el.btnCashcountApply.addEventListener('click', applyCashCorrection);
   el.btnCashZero.addEventListener('click', zeroCash);
   el.btnSettleOpen.addEventListener('click', performSettleOpen);
